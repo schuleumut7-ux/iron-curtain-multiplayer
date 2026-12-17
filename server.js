@@ -1,1 +1,168 @@
-const express=require('express'),http=require('http'),crypto=require('crypto'),path=require('path');const {WebSocketServer,WebSocket}=require('ws');const app=express(),server=http.createServer(app),wss=new WebSocketServer({server,path:'/ws'}),rooms=new Map(),clients=new Map(),MAX=6,CHARS='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';const id=()=>crypto.randomUUID();function code(){let c;do{c=Array.from({length:6},()=>CHARS[crypto.randomInt(CHARS.length)]).join('')}while(rooms.has(c));return c}function send(w,d){if(w.readyState===WebSocket.OPEN)w.send(JSON.stringify(d))}function snap(r){return{code:r.code,hostId:r.hostId,mode:r.mode,map:r.map,players:[...r.players.values()].map(p=>({id:p.id,name:p.name}))}}function broadcast(r,t){const d={type:t,room:snap(r)};for(const p of r.players.values())send(p.ws,d)}function leave(w){const c=clients.get(w);if(!c)return;clients.delete(w);if(!c.room)return;const r=rooms.get(c.room);if(!r)return;r.players.delete(c.id);if(!r.players.size){rooms.delete(r.code);return}if(r.hostId===c.id)r.hostId=r.players.keys().next().value;broadcast(r,'room:update')}wss.on('connection',w=>{const uid=id();clients.set(w,{id:uid,room:null});send(w,{type:'hello',id:uid});w.on('message',raw=>{let d;try{d=JSON.parse(raw.toString())}catch{return send(w,{type:'error',message:'Ungültige Nachricht'})}const c=clients.get(w);if(!c)return;if(d.type==='room:create'){if(c.room)leave(w);const code0=code(),r={code:code0,hostId:uid,mode:'zombie',map:'base',players:new Map()};r.players.set(uid,{id:uid,name:String(d.name||'Spieler').slice(0,14),ws:w});rooms.set(code0,r);c.room=code0;return send(w,{type:'room:created',room:snap(r)})}if(d.type==='room:join'){const r=rooms.get(String(d.code||'').toUpperCase());if(!r)return send(w,{type:'error',message:'Raum nicht gefunden. Prüfe den Code.'});if(r.players.size>=MAX)return send(w,{type:'error',message:'Der Raum ist voll.'});if(c.room)leave(w);r.players.set(uid,{id:uid,name:String(d.name||'Spieler').replace(/[<>]/g,'').slice(0,14),ws:w});c.room=r.code;broadcast(r,'room:update');return send(w,{type:'room:joined',room:snap(r)})}if(d.type==='room:leave'){leave(w);return send(w,{type:'room:left'})}const r=c.room&&rooms.get(c.room);if(!r)return send(w,{type:'error',message:'Du bist in keinem Raum.'});if(d.type==='room:settings'){if(r.hostId!==uid)return send(w,{type:'error',message:'Nur der Gastgeber kann Einstellungen ändern.'});if(['zombie','t3','t5'].includes(d.mode))r.mode=d.mode;if(['base','dorf','fabrik'].includes(d.map))r.map=d.map;return broadcast(r,'room:update')}if(d.type==='room:start'){if(r.hostId!==uid)return send(w,{type:'error',message:'Nur der Gastgeber kann starten.'});for(const p of r.players.values())send(p.ws,{type:'room:started',room:snap(r)});return}if(d.type==='game:state'||d.type==='game:event'){for(const p of r.players.values())if(p.id!==uid)send(p.ws,{type:d.type,from:uid,payload:d.payload})}});w.on('close',()=>leave(w));w.on('error',()=>leave(w))});app.get('/health',(q,s)=>s.json({ok:true,service:'iron-curtain-multiplayer',rooms:rooms.size,connections:clients.size}));app.use(express.static(__dirname));app.get('*',(q,s)=>s.sendFile(path.join(__dirname,'index.html')));server.listen(process.env.PORT||3000,'0.0.0.0',()=>console.log('Iron Curtain multiplayer server online'));
+const express = require('express');
+const http = require('http');
+const crypto = require('crypto');
+const path = require('path');
+const { WebSocketServer, WebSocket } = require('ws');
+
+const app = express();
+const server = http.createServer(app);
+const wss = new WebSocketServer({ server, path: '/ws' });
+const rooms = new Map();
+const clients = new Map();
+const MODE_LIMITS = { zombie: 4, t3: 6, t5: 10 };
+const VALID_MODES = Object.keys(MODE_LIMITS);
+const VALID_MAPS = ['base', 'dorf', 'fabrik'];
+const CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+const id = () => crypto.randomUUID();
+const roomLimit = (room) => MODE_LIMITS[room.mode] || MODE_LIMITS.zombie;
+
+function code() {
+  let value;
+  do {
+    value = Array.from({ length: 6 }, () => CHARS[crypto.randomInt(CHARS.length)]).join('');
+  } while (rooms.has(value));
+  return value;
+}
+
+function send(socket, data) {
+  if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(data));
+}
+
+function snapshot(room) {
+  return {
+    code: room.code,
+    hostId: room.hostId,
+    mode: room.mode,
+    map: room.map,
+    maxPlayers: roomLimit(room),
+    players: [...room.players.values()].map(({ id, name }) => ({ id, name }))
+  };
+}
+
+function broadcast(room, type) {
+  const message = { type, room: snapshot(room) };
+  for (const player of room.players.values()) send(player.ws, message);
+}
+
+function leave(socket) {
+  const client = clients.get(socket);
+  if (!client) return;
+  clients.delete(socket);
+  if (!client.room) return;
+
+  const room = rooms.get(client.room);
+  client.room = null;
+  if (!room) return;
+
+  room.players.delete(client.id);
+  if (room.players.size === 0) {
+    rooms.delete(room.code);
+    return;
+  }
+
+  if (room.hostId === client.id) room.hostId = room.players.keys().next().value;
+  broadcast(room, 'room:update');
+}
+
+wss.on('connection', (socket) => {
+  const uid = id();
+  clients.set(socket, { id: uid, room: null });
+  send(socket, { type: 'hello', id: uid });
+
+  socket.on('message', (raw) => {
+    let data;
+    try {
+      data = JSON.parse(raw.toString());
+    } catch {
+      return send(socket, { type: 'error', message: 'Ungültige Nachricht' });
+    }
+
+    const client = clients.get(socket);
+    if (!client) return;
+
+    if (data.type === 'room:create') {
+      if (client.room) leave(socket);
+      const roomCode = code();
+      const room = {
+        code: roomCode,
+        hostId: uid,
+        mode: 'zombie',
+        map: 'base',
+        players: new Map()
+      };
+      room.players.set(uid, {
+        id: uid,
+        name: String(data.name || 'Spieler').replace(/[<>]/g, '').slice(0, 14),
+        ws: socket
+      });
+      rooms.set(roomCode, room);
+      client.room = roomCode;
+      return send(socket, { type: 'room:created', room: snapshot(room) });
+    }
+
+    if (data.type === 'room:join') {
+      const room = rooms.get(String(data.code || '').toUpperCase());
+      if (!room) return send(socket, { type: 'error', message: 'Raum nicht gefunden. Prüfe den Code.' });
+      if (room.players.size >= roomLimit(room)) {
+        return send(socket, { type: 'error', message: 'Der Raum ist voll.' });
+      }
+      if (client.room) leave(socket);
+
+      room.players.set(uid, {
+        id: uid,
+        name: String(data.name || 'Spieler').replace(/[<>]/g, '').slice(0, 14),
+        ws: socket
+      });
+      client.room = room.code;
+      broadcast(room, 'room:update');
+      return send(socket, { type: 'room:joined', room: snapshot(room) });
+    }
+
+    if (data.type === 'room:leave') {
+      leave(socket);
+      return send(socket, { type: 'room:left' });
+    }
+
+    const room = client.room && rooms.get(client.room);
+    if (!room) return send(socket, { type: 'error', message: 'Du bist in keinem Raum.' });
+
+    if (data.type === 'room:settings') {
+      if (room.hostId !== uid) return send(socket, { type: 'error', message: 'Nur der Gastgeber kann Einstellungen ändern.' });
+      const nextMode = VALID_MODES.includes(data.mode) ? data.mode : room.mode;
+      const nextMap = VALID_MAPS.includes(data.map) ? data.map : room.map;
+      if (room.players.size > MODE_LIMITS[nextMode]) {
+        return send(socket, { type: 'error', message: 'Für diesen Modus sind bereits zu viele Spieler im Raum.' });
+      }
+      room.mode = nextMode;
+      room.map = nextMap;
+      return broadcast(room, 'room:update');
+    }
+
+    if (data.type === 'room:start') {
+      if (room.hostId !== uid) return send(socket, { type: 'error', message: 'Nur der Gastgeber kann starten.' });
+      for (const player of room.players.values()) {
+        send(player.ws, { type: 'room:started', room: snapshot(room) });
+      }
+    }
+  });
+
+  socket.on('close', () => leave(socket));
+  socket.on('error', () => leave(socket));
+});
+
+app.get('/health', (_request, response) => {
+  response.json({
+    ok: true,
+    service: 'iron-curtain-multiplayer',
+    rooms: rooms.size,
+    connections: clients.size
+  });
+});
+
+app.use(express.static(__dirname));
+app.get('*', (_request, response) => response.sendFile(path.join(__dirname, 'index.html')));
+
+server.listen(process.env.PORT || 3000, '0.0.0.0', () => {
+  console.log('Iron Curtain multiplayer server online');
+});
