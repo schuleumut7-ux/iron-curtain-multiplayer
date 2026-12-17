@@ -22,7 +22,7 @@ canvas#c{display:block;width:100%;height:100%}
 #hp{left:24px;bottom:24px;width:260px}
 #hp div{height:14px;background:#0008;border:1px solid #fff5}
 #hp i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#b22,#5c5)}
-#hp span{font-size:13px;letter-spacing:2px;text-shadow:0 1px 3px #000}
+#hp span{font-size:13px;letter-spacing:2px;text-shadow:0 1px 3px #000}#hp #hpVal{float:right;color:#fff;font-variant-numeric:tabular-nums}
 #info{left:50%;top:max(12px,env(safe-area-inset-top));transform:translateX(-50%);text-align:center;font-size:18px;text-shadow:0 2px 4px #000}
 #info b{color:var(--ac)}
 #feed{right:20px;top:max(12px,env(safe-area-inset-top));text-align:right;font-size:14px;text-shadow:0 1px 3px #000}
@@ -120,7 +120,7 @@ body.drvs #hud{display:none!important}body.drv #bFire,body.drv #bAds,body.drv #b
  <canvas id="map" width="140" height="140"></canvas>
  <div id="info">Welle <b id="wave">1</b> · Gegner <b id="left">0</b> · Punkte <b id="score">0</b></div>
  <div id="feed"></div><div id="msg"></div>
- <div id="hp"><span>GESUNDHEIT</span><div><i id="hpb"></i></div></div>
+ <div id="hp"><span>GESUNDHEIT</span><span id="hpVal">100%</span><div><i id="hpb"></i></div></div>
  <div id="stam" style="left:24px;bottom:10px;width:260px;height:5px;background:#0008"><i id="stb" style="display:block;height:100%;width:100%;background:var(--ac)"></i></div><div id="radio" style="left:50%;top:92px;transform:translateX(-50%);background:#000a;border-left:3px solid var(--ac);padding:6px 12px;font-size:13px;opacity:0;transition:opacity .4s"></div><div id="obj" style="left:14px;top:112px;font-size:13px;line-height:1.4;text-shadow:0 1px 3px #000;max-width:42vw"></div><div id="fps" style="display:none;left:50%;bottom:6px;transform:translateX(-50%);font:12px monospace;color:#6f6"></div><div id="ammo"><small id="wname">AK-77</small><span id="mag">30</span> <span style="font-size:22px;opacity:.7">/ <span id="res">120</span></span></div>
 </div>
 <div class='ov' id='sDev' style='z-index:30;flex-direction:column'><h1 style='font-size:clamp(26px,4vw,44px)'>GERÄT WÄHLEN</h1><div class='tiles'>
@@ -140,7 +140,7 @@ body.drvs #hud{display:none!important}body.drv #bFire,body.drv #bAds,body.drv #b
 <div class='tile' data-m='br' style='animation-delay:.2s'><b>BATTLE ROYALE</b><span>50 Spieler · riesige Map · schrumpfende Zone</span></div>
 <div class='tile' id='tMP' style='animation-delay:.24s'><b>MULTIPLAYER</b><span>Raum erstellen oder beitreten</span></div></div>
 <div><button class='sm' id='lSet'>EINSTELLUNGEN</button><button class='sm' id='lBack'>ZURÜCK</button></div></div>
-<div class='ov' id='sMP' style='display:none'><h1 style='font-size:34px'>MULTIPLAYER</h1><div class='col'><button id='mCreate'>ERSTELLEN</button><button class='sm2' id='mJoin'>BEITRETEN</button><button class='sm2' id='mBack'>ZURÜCK</button></div></div>
+<div class='ov' id='sMP' style='display:none'><h1 style='font-size:34px'>MULTIPLAYER</h1><div class='col'><input id='mName' maxlength='14' autocomplete='nickname' placeholder='DEIN NAME' value='Spieler' aria-label='Dein Spielername'><button id='mCreate'>RAUM ERSTELLEN</button><button class='sm2' id='mJoin'>BEITRETEN</button><button class='sm2' id='mBack'>ZURÜCK</button></div></div>
 <div class='ov' id='sRoom' style='display:none'><h1 style='font-size:30px'>RAUM</h1><div id='rCode'></div><ul class='pl' id='rList'></ul><div>Spielmodus <select id='rMode'><option value='zombie'>Zombie</option><option value='t3'>3 vs 3</option><option value='t5'>5 vs 5</option></select></div><div>Map <select id='rMap'><option value='base'>Militärbasis</option><option value='dorf'>Dorf</option><option value='fabrik'>Fabrik</option></select></div><p id='rNote' style='font-size:13px;max-width:380px'></p><div><button id='rStart'>START</button><button class='sm' id='rBack'>ZURÜCK</button></div></div>
 <div class='ov' id='sJoin' style='display:none'><h1 style='font-size:30px'>BEITRETEN</h1><input id='jCode' maxlength='6' placeholder='CODE (6 Zeichen)'><input id='jName' maxlength='14' placeholder='DEIN NAME'><div><button id='jGo' disabled>BEITRETEN</button><button class='sm' id='jBack'>ZURÜCK</button></div></div>
 <div class='ov' id='sSet' style='display:none'><h1 style='font-size:30px'>EINSTELLUNGEN</h1><div class='pn'>
@@ -478,11 +478,11 @@ const code=()=>Array.from({length:6},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math
 function mpConnect(){return new Promise((resolve,reject)=>{if(mpSocket&&mpSocket.readyState===1){resolve();return}if(mpSocket&&mpSocket.readyState===0){mpSocket.addEventListener('open',()=>resolve(),{once:true});mpSocket.addEventListener('error',()=>reject(new Error('Server nicht erreichbar')),{once:true});return}const proto=location.protocol==='https:'?'wss://':'ws://';mpSocket=new WebSocket(proto+location.host+'/ws');mpSocket.addEventListener('open',()=>{mpReady=true;resolve()},{once:true});mpSocket.addEventListener('error',()=>reject(new Error('Server nicht erreichbar. Öffne das Spiel über den Render-Link.')),{once:true});mpSocket.addEventListener('message',e=>{let d;try{d=JSON.parse(e.data)}catch{return}mpHandle(d)});mpSocket.addEventListener('close',()=>{mpReady=false;msg('Multiplayer-Verbindung getrennt')})})}
 function mpSend(type,data={}){if(!mpSocket||mpSocket.readyState!==1){msg('Keine Serververbindung');return false}mpSocket.send(JSON.stringify({type,...data}));return true}
 function mpHandle(d){if(d.type==='error'){alert(d.message||'Multiplayer-Fehler');return}if(d.type==='room:created'||d.type==='room:joined'||d.type==='room:update'){mpRoom=d.room;room={host:mpRoom.hostId===mpId,code:mpRoom.code,players:mpRoom.players.map(p=>p.name)};if(d.type!=='room:update'){ $('rMode').value=mpRoom.mode;$('rMap').value=mpRoom.map;show('sRoom') }renderRoom();$('rCode').textContent=mpRoom.code;$('rMode').disabled=!room.host;$('rMap').disabled=!room.host;$('rNote').textContent=room.host?'Teile den Raumcode mit deinen Freunden. Echte Spieler sind verbunden.':'Verbunden! Warte auf den Gastgeber.';$('rStart').disabled=!room.host;$('rStart').textContent=room.host?'START':'WARTEN…'}else if(d.type==='room:started'){if(mpRoom){mapKey=d.room.map;$('rMode').value=d.room.mode;begin(d.room.mode)}}else if(d.type==='hello'){mpId=d.id}else if(d.type==='room:left'){mpRoom=null;room=null}}
-function renderRoom(){if(!room)return;const cap=CAP[$('rMode').value]||6;$('rList').innerHTML=room.players.map(p=>`<li>${String(p).replace(/[<>&"]/g,'')}</li>`).join('')+Array.from({length:Math.max(0,cap-room.players.length)},()=>`<li class='fr'>— frei —</li>`).join('')}
+function renderRoom(){if(!room)return;const cap=(mpRoom&&mpRoom.maxPlayers)||CAP[$('rMode').value]||6;$('rList').innerHTML=room.players.map(p=>`<li>${String(p).replace(/[<>&"]/g,'')}</li>`).join('')+Array.from({length:Math.max(0,cap-room.players.length)},()=>`<li class='fr'>— frei —</li>`).join('')}
 function openRoom(){clearInterval(rIv);$('rCode').textContent=room.code;$('rMap').value=mapKey;$('rMap').disabled=!room.host;$('rMode').disabled=!room.host;$('rNote').textContent=room.host?'Teile den Raumcode mit deinen Freunden.':'Verbunden! Warte auf den Gastgeber.';$('rStart').style.display='inline-block';$('rStart').disabled=!room.host;$('rStart').textContent=room.host?'START':'WARTEN…';renderRoom();show('sRoom')}
 $('bStart').onclick=()=>show('sLobby');$('lBack').onclick=()=>show('sTitle');$('lSet').onclick=()=>{setBack='sLobby';show('sSet')};
 document.querySelectorAll('.tile[data-m]').forEach(t=>t.onclick=()=>begin(t.dataset.m));$('tMP').onclick=()=>show('sMP');$('mBack').onclick=()=>show('sLobby');
-$('mCreate').onclick=async()=>{try{mpName='Spieler';await mpConnect();mpSend('room:create',{name:mpName})}catch(e){alert(e.message)}};$('mJoin').onclick=()=>{$('jCode').value='';$('jName').value='';$('jGo').disabled=true;show('sJoin')};
+$('mCreate').onclick=async()=>{try{mpName=($('mName').value||'').trim().replace(/[<>&\"]/g,'').slice(0,14);if(mpName.length<2){alert('Bitte gib einen Namen mit mindestens 2 Zeichen ein.');$('mName').focus();return}try{localStorage.ic_mpname=mpName}catch(e){}await mpConnect();mpSend('room:create',{name:mpName})}catch(e){alert(e.message)}};$('mJoin').onclick=()=>{$('jCode').value='';$('jName').value='';$('jGo').disabled=true;show('sJoin')};
 $('rMode').onchange=()=>{renderRoom();if(room&&room.host)mpSend('room:settings',{mode:$('rMode').value,map:$('rMap').value})};$('rMap').onchange=()=>{if(room&&room.host)mpSend('room:settings',{mode:$('rMode').value,map:$('rMap').value})};$('rBack').onclick=()=>{mpSend('room:leave');room=null;mpRoom=null;show('sMP')};$('rStart').onclick=()=>{if(room&&room.host){mapKey=$('rMap').value;mpSend('room:start')}};$('jBack').onclick=()=>show('sMP');
 const jv=()=>{$('jCode').value=$('jCode').value.toUpperCase().replace(/[^A-Z0-9]/g,'');$('jGo').disabled=!($('jCode').value.length==6&&$('jName').value.trim().length>=2)};$('jCode').oninput=jv;$('jName').oninput=jv;
 $('jGo').onclick=async()=>{try{mpName=$('jName').value.trim().replace(/[<>&"]/g,'').slice(0,14);await mpConnect();mpSend('room:join',{code:$('jCode').value,name:mpName})}catch(e){alert(e.message)}};
@@ -899,7 +899,7 @@ function loop(now){requestAnimationFrame(loop);let dt=Math.min(.05,(now-last)/10
   spawnT-=dt;if(mode=='zombie'&&toSpawn>0&&spawnT<=0&&enemies.filter(e=>!e.dead).length<Math.min(24,6+wave*2)){spawnEnemy();toSpawn--;spawnT=1.2}
   enemies.slice().forEach(e=>updEnemy(e,dt));
   if(mode!='team'&&mode!='br')$('left').textContent=toSpawn+enemies.filter(e=>!e.dead).length;$('score').textContent=P.score;
-  $('hpb').style.width=Math.max(0,P.hp)+'%';$('hp').classList.toggle('low',P.hp<30);
+  $('hpb').style.width=Math.max(0,Math.min(100,P.hp))+'%';$('hpVal').textContent=Math.round(Math.max(0,Math.min(100,P.hp)))+'%';$('hp').classList.toggle('low',P.hp<30);
   minimap();
  }
  // Kamera & Waffe
@@ -939,7 +939,7 @@ function scenery(){if(SZ>130)return;const mm=new THREE.MeshBasicMaterial({color:
   const b=new THREE.Mesh(new THREE.BoxGeometry(1.9,.8,4.2),c),t=new THREE.Mesh(new THREE.BoxGeometry(1.7,.6,2.2),new THREE.MeshStandardMaterial({color:0x223344,roughness:.1,metalness:.9}));b.position.y=.7;t.position.y=1.3;g.add(b,t);
   g.position.set(-16+i*4.6,0,-SZ-22);scene.add(g)}}
 (()=>{const setDev=d=>{TOUCHDEV=d=='mobile';try{localStorage.ic_dev=d}catch(e){}document.body.classList.toggle('pc',!TOUCHDEV);$('oDev').value=d;if(started&&locked)$('tc').style.display=TOUCHDEV?'block':'none'};
- $('oDev').value=TOUCHDEV?'mobile':'pc';$('oDev').onchange=e=>setDev(e.target.value);
+ $('oDev').value=TOUCHDEV?'mobile':'pc';try{$('mName').value=localStorage.ic_mpname||'Spieler'}catch(e){}$('oDev').onchange=e=>setDev(e.target.value);
  document.querySelectorAll('.dv').forEach(t=>t.onclick=()=>{setDev(t.dataset.dev);$('sDev').style.display='none'});
  $('map').addEventListener('touchstart',e=>{e.preventDefault();toggleMap()},{passive:false});$('map').addEventListener('click',toggleMap);
  let wl=0,wt=0,lk=0,ps=0;const st=$('stars');
