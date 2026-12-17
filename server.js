@@ -6,7 +6,7 @@ const { WebSocketServer, WebSocket } = require('ws');
 
 const app = express();
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server, path: '/ws' });
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
 const rooms = new Map();
 const clients = new Map();
 const MODE_LIMITS = { zombie: 4, t3: 6, t5: 10 };
@@ -36,8 +36,21 @@ function snapshot(room) {
     mode: room.mode,
     map: room.map,
     maxPlayers: roomLimit(room),
-    players: [...room.players.values()].map(({ id, name }) => ({ id, name }))
+    seed: room.seed,
+    players: [...room.players.values()].map(({ id, name, team }) => ({ id, name, team }))
   };
+}
+
+const teamSize = (room, team) => [...room.players.values()].filter((p) => p.team === team).length;
+const freeTeam = (room) => (teamSize(room, 'b') <= teamSize(room, 'r') ? 'b' : 'r');
+
+// Nach einem Moduswechsel darf kein Team zu groß sein
+function balanceTeams(room) {
+  const half = roomLimit(room) / 2;
+  for (const player of room.players.values()) {
+    const other = player.team === 'b' ? 'r' : 'b';
+    if (teamSize(room, player.team) > half && teamSize(room, other) < half) player.team = other;
+  }
 }
 
 function broadcast(room, type) {
@@ -89,11 +102,14 @@ wss.on('connection', (socket) => {
         hostId: uid,
         mode: 'zombie',
         map: 'base',
+        started: false,
+        seed: 1,
         players: new Map()
       };
       room.players.set(uid, {
         id: uid,
         name: String(data.name || 'Spieler').replace(/[<>]/g, '').slice(0, 14),
+        team: 'b',
         ws: socket
       });
       rooms.set(roomCode, room);
@@ -104,6 +120,7 @@ wss.on('connection', (socket) => {
     if (data.type === 'room:join') {
       const room = rooms.get(String(data.code || '').toUpperCase());
       if (!room) return send(socket, { type: 'error', message: 'Raum nicht gefunden. Prüfe den Code.' });
+      if (room.started) return send(socket, { type: 'error', message: 'Das Spiel läuft schon.' });
       if (room.players.size >= roomLimit(room)) {
         return send(socket, { type: 'error', message: 'Der Raum ist voll.' });
       }
@@ -112,6 +129,7 @@ wss.on('connection', (socket) => {
       room.players.set(uid, {
         id: uid,
         name: String(data.name || 'Spieler').replace(/[<>]/g, '').slice(0, 14),
+        team: freeTeam(room),
         ws: socket
       });
       client.room = room.code;
@@ -127,6 +145,26 @@ wss.on('connection', (socket) => {
     const room = client.room && rooms.get(client.room);
     if (!room) return send(socket, { type: 'error', message: 'Du bist in keinem Raum.' });
 
+    if (data.type === 'game') {
+      if (!room.started || !data.d) return;
+      const message = { type: 'game', from: uid, d: data.d };
+      for (const player of room.players.values()) {
+        if (player.id !== uid && (!data.to || data.to === player.id)) send(player.ws, message);
+      }
+      return;
+    }
+
+    if (data.type === 'room:team') {
+      const team = data.team === 'r' ? 'r' : 'b';
+      const player = room.players.get(uid);
+      if (room.started || player.team === team) return;
+      if (teamSize(room, team) >= roomLimit(room) / 2) {
+        return send(socket, { type: 'error', message: 'Dieses Team ist voll.' });
+      }
+      player.team = team;
+      return broadcast(room, 'room:update');
+    }
+
     if (data.type === 'room:settings') {
       if (room.hostId !== uid) return send(socket, { type: 'error', message: 'Nur der Gastgeber kann Einstellungen ändern.' });
       const nextMode = VALID_MODES.includes(data.mode) ? data.mode : room.mode;
@@ -136,14 +174,16 @@ wss.on('connection', (socket) => {
       }
       room.mode = nextMode;
       room.map = nextMap;
+      balanceTeams(room);
       return broadcast(room, 'room:update');
     }
 
     if (data.type === 'room:start') {
       if (room.hostId !== uid) return send(socket, { type: 'error', message: 'Nur der Gastgeber kann starten.' });
-      for (const player of room.players.values()) {
-        send(player.ws, { type: 'room:started', room: snapshot(room) });
-      }
+      if (room.started) return;
+      room.started = true;
+      room.seed = crypto.randomInt(1, 2 ** 31);
+      broadcast(room, 'room:started');
     }
   });
 
